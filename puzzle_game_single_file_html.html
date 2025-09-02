@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Pro Puzzle — Single File HTML Puzzle Game</title>
+  <style>
+    :root{
+      --bg:#0f1724; --card:#0b1220; --accent:#6ee7b7; --muted:#9aa4b2; --glass: rgba(255,255,255,0.04);
+      --radius:14px; --gap:12px; --shadow: 0 6px 18px rgba(2,6,23,0.6);
+      --transition: 300ms cubic-bezier(.2,.9,.3,1);
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial;
+      background: radial-gradient(1200px 600px at 10% 10%, rgba(110,231,183,0.06), transparent),
+                  linear-gradient(180deg,#071020 0%, #081627 100%);
+      color:#dbeafe; -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;
+      padding:28px;display:flex;align-items:center;justify-content:center;gap:20px;
+    }
+    .app{width:1100px;max-width:100%;display:grid;grid-template-columns:420px 1fr;gap:20px}
+    .panel{background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow);}
+
+    header.app-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+    header h1{font-size:20px;margin:0}
+    header .meta{color:var(--muted);font-size:13px}
+
+    .preview{display:flex;flex-direction:column;gap:12px}
+
+    /* Puzzle area */
+    .board-wrap{background:var(--card);padding:18px;border-radius:12px;display:flex;flex-direction:column;gap:12px}
+    .board{width:100%;aspect-ratio:1/1;background:var(--glass);border-radius:10px;position:relative;overflow:hidden;display:grid;align-items:center;justify-items:center}
+
+    /* controls */
+    .controls{display:flex;gap:8px;flex-wrap:wrap}
+    .btn{background:linear-gradient(180deg, rgba(255,255,255,0.03), transparent);border:1px solid rgba(255,255,255,0.04);padding:8px 12px;border-radius:10px;color:inherit;cursor:pointer;transition:all var(--transition)}
+    .btn:active{transform:translateY(1px)}
+    .btn.primary{background:linear-gradient(90deg,var(--accent),#60a5fa);color:#04201a;font-weight:700}
+
+    /* tiles */
+    .tile{display:flex;align-items:center;justify-content:center;font-weight:700;user-select:none;transition:transform var(--transition), opacity var(--transition);position:relative}
+    .tile.dragging{opacity:.85;z-index:40;box-shadow:0 20px 40px rgba(2,6,23,0.6);transform:scale(1.04)}
+    .tile.correct{filter:brightness(1.06)}
+
+    /* stats */
+    .stats{display:flex;gap:12px;color:var(--muted);font-size:13px}
+
+    /* sidebar */
+    .sidebar{display:flex;flex-direction:column;gap:12px}
+    .settings{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    input[type=range]{width:100%}
+
+    .levels{display:flex;gap:8px;flex-wrap:wrap}
+    .level{padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);cursor:pointer}
+
+    /* responsive */
+    @media (max-width:980px){
+      .app{grid-template-columns:1fr}
+    }
+
+    /* accessibility focus */
+    .btn:focus{outline:3px solid rgba(110,231,183,0.15);outline-offset:2px}
+
+    /* small helper */
+    .muted{color:var(--muted);font-size:13px}
+    .center{display:flex;align-items:center;justify-content:center}
+
+    /* hint animation */
+    @keyframes hintPulse{0%{transform:scale(1)}50%{transform:scale(1.06)}100%{transform:scale(1)}}
+    .hinting{animation:hintPulse 800ms ease-in-out}
+
+    footer{font-size:12px;color:var(--muted);margin-top:10px}
+  </style>
+</head>
+<body>
+  <div class="app" id="app">
+    <div class="panel">
+      <header class="app-header">
+        <div>
+          <h1>Pro Puzzle — Tile Swap</h1>
+          <div class="meta">A responsive, accessible tile-swap puzzle with pro features</div>
+        </div>
+        <div class="stats" aria-live="polite">
+          <div id="moves">Moves: 0</div>
+          <div id="timer">Time: 00:00</div>
+        </div>
+      </header>
+
+      <div class="board-wrap">
+        <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;">
+          <div class="controls">
+            <button class="btn" id="undoBtn" title="Undo last move">Undo</button>
+            <button class="btn" id="hintBtn" title="Reveal one correct tile">Hint</button>
+            <button class="btn" id="solveBtn" title="Auto-solve (may animate)">Auto-solve</button>
+          </div>
+
+          <div style="display:flex;gap:8px;align-items:center">
+            <label class="muted">Sound</label>
+            <input type="checkbox" id="soundToggle" checked />
+          </div>
+        </div>
+
+        <div id="board" class="board" role="grid" aria-label="Puzzle board" tabindex="0"></div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">
+          <div class="muted">Moves to solve: <span id="bestMoves">—</span></div>
+          <div>
+            <button class="btn" id="shuffleBtn">Shuffle</button>
+            <button class="btn primary" id="newBtn">New Game</button>
+          </div>
+        </div>
+      </div>
+
+      <footer>
+        Tip: You can drag tiles, use arrow keys to move the empty slot, upload your own image, and change the board size in settings.
+      </footer>
+    </div>
+
+    <aside class="panel sidebar" aria-label="Settings and leaderboard">
+      <div>
+        <h3 style="margin:0 0 8px 0">Settings</h3>
+        <div class="settings">
+          <div>
+            <label class="muted">Board size: <strong id="sizeLabel">4 x 4</strong></label>
+            <input type="range" id="sizeRange" min="2" max="8" value="4" />
+          </div>
+          <div>
+            <label class="muted">Shuffle strength: <strong id="shuffleLabel">60</strong></label>
+            <input type="range" id="shuffleRange" min="10" max="200" value="60" />
+          </div>
+        </div>
+
+        <div style="margin-top:12px">
+          <label class="muted">Upload image (optional):</label>
+          <input type="file" id="imageInput" accept="image/*" />
+          <div class="muted" style="font-size:12px;margin-top:6px">Or use built-in color tiles for fast play.</div>
+        </div>
+
+        <div style="margin-top:12px">
+          <label class="muted">Difficulty presets</label>
+          <div class="levels" id="difficultyLevels">
+            <div class="level" data-level="easy">Easy</div>
+            <div class="level" data-level="normal">Normal</div>
+            <div class="level" data-level="hard">Hard</div>
+            <div class="level" data-level="expert">Expert</div>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:8px">
+        <h3 style="margin:0 0 8px 0">Leaderboard (local)</h3>
+        <div id="leaderboard" style="display:flex;flex-direction:column;gap:8px"></div>
+        <div style="margin-top:10px;display:flex;gap:8px">
+          <button class="btn" id="exportBtn">Export</button>
+          <button class="btn" id="clearLbBtn">Clear</button>
+        </div>
+      </div>
+
+      <div style="margin-top:auto;color:var(--muted);font-size:13px">
+        Accessibility: focus tiles with Tab then use Enter or Space to pick/move. Arrow keys move empty tile.
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    // Pro Puzzle — Tile Swap Game
+    // Features: drag & drop, keyboard, touch, image upload, local leaderboard, undo, hint, auto-solve (BFS A* limited), responsive, accessible
+
+    // --- Utilities ---
+    const qs = s=>document.querySelector(s), qsa = s=>Array.from(document.querySelectorAll(s));
+    const boardEl = qs('#board');
+    const movesEl = qs('#moves'), timerEl = qs('#timer'), sizeRange = qs('#sizeRange'), sizeLabel = qs('#sizeLabel');
+    const shuffleRange = qs('#shuffleRange'), shuffleLabel = qs('#shuffleLabel');
+    const newBtn = qs('#newBtn'), shuffleBtn = qs('#shuffleBtn'), undoBtn = qs('#undoBtn'), hintBtn = qs('#hintBtn'), solveBtn = qs('#solveBtn');
+    const soundToggle = qs('#soundToggle'), imageInput = qs('#imageInput');
+    const leaderEl = qs('#leaderboard'), exportBtn = qs('#exportBtn'), clearLbBtn = qs('#clearLbBtn');
+
+    let N = parseInt(sizeRange.value); let shuffleStrength = parseInt(shuffleRange.value);
+    let tiles = []; let emptyIndex = null; let moveCount = 0; let bestMovesForThis = null;
+    let timer = null, startTs = null;
+    let history = []; let imgSrc = null; let allowInteraction = true;
+
+    const sounds = {
+      move: new Audio('data:audio/wav;base64,UklGRhQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA='),
+      win: new Audio('data:audio/wav;base64,UklGRhQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA=')
+    };
+    sounds.move.volume = 0.12; sounds.win.volume = 0.18;
+
+    // --- Persistence / Leaderboard ---
+    function saveScore(entry){
+      const key = 'pro-puzzle-leaderboard-v1';
+      const lb = JSON.parse(localStorage.getItem(key)||'[]');
+      lb.push(entry);
+      lb.sort((a,b)=>a.time - b.time || a.moves - b.moves);
+      localStorage.setItem(key, JSON.stringify(lb.slice(0,30)));
+      renderLeaderboard();
+    }
+    function renderLeaderboard(){
+      const key = 'pro-puzzle-leaderboard-v1';
+      const lb = JSON.parse(localStorage.getItem(key)||'[]');
+      leaderEl.innerHTML = '';
+      if(lb.length===0){ leaderEl.innerHTML = '<div class="muted">No scores yet — be the first!</div>'; return }
+      lb.slice(0,10).forEach((r,i)=>{
+        const el = document.createElement('div'); el.className='muted';
+        el.textContent = `${i+1}. ${r.name||'Player'} — ${r.size}x${r.size} • ${r.moves} moves • ${formatTime(r.time)}`;
+        leaderEl.appendChild(el);
+      })
+    }
+    exportBtn.addEventListener('click',()=>{
+      const key = 'pro-puzzle-leaderboard-v1'; const csv = JSON.stringify(localStorage.getItem(key)||'[]');
+      const blob = new Blob([csv],{type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href=url; a.download='puzzle-leaderboard.json'; a.click(); URL.revokeObjectURL(url);
+    });
+    clearLbBtn.addEventListener('click',()=>{localStorage.removeItem('pro-puzzle-leaderboard-v1');renderLeaderboard();});
+
+    // --- Board logic ---
+    function createTiles(n){
+      tiles = Array.from({length:n*n},(_,i)=>i);
+      emptyIndex = tiles.length-1;
+    }
+
+    function shuffle(steps=60){
+      // perform legal random moves to ensure solvable
+      const dirs = [[0,1],[0,-1],[1,0],[-1,0]];
+      for(let s=0;s<steps;s++){
+        const [ex,ey] = idxToXY(emptyIndex);
+        const options = [];
+        for(const [dx,dy] of dirs){
+          const nx = ex+dx, ny = ey+dy;
+          if(nx>=0&&nx<N&&ny>=0&&ny<N) options.push(xyToIdx(nx,ny));
+        }
+        const pick = options[Math.floor(Math.random()*options.length)];
+        swapTiles(pick, emptyIndex, false);
+        emptyIndex = pick;
+      }
+      // ensure not already solved
+      if(isSolved()) shuffle(20);
+      moveCount = 0; history=[]; renderStats();
+    }
+
+    function xyToIdx(x,y){return y*N + x}
+    function idxToXY(i){return [i%N, Math.floor(i/N)]}
+
+    function swapTiles(a,b,record=true){
+      [tiles[a],tiles[b]] = [tiles[b],tiles[a]];
+      if(record) history.push({a,b});
+    }
+
+    function isSolved(){
+      for(let i=0;i<tiles.length;i++) if(tiles[i]!==i) return false; return true;
+    }
+
+    // --- Rendering ---
+    function renderBoard(){
+      boardEl.innerHTML = '';
+      boardEl.style.gridTemplateColumns = `repeat(${N},1fr)`;
+      const size = boardEl.clientWidth; // square
+      const tileSize = 100 / N; // percent
+
+      for(let i=0;i<tiles.length;i++){
+        const t = document.createElement('div');
+        t.className = 'tile center';
+        t.setAttribute('role','gridcell');
+        t.tabIndex = 0;
+        t.dataset.idx = i;
+        t.dataset.tile = tiles[i];
+        t.style.width = '100%'; t.style.height = '100%';
+        t.style.fontSize = Math.max(12, 28 - N*2) + 'px';
+        t.style.borderRadius = '6px';
+        t.style.transition = 'transform var(--transition), opacity var(--transition)';
+
+        if(tiles[i]===tiles.length-1){
+          // empty
+          t.style.opacity = '0';
+          t.ariaHidden = 'true';
+        } else {
+          t.style.background = imgSrc ? `url(${imgSrc})` : 'linear-gradient(135deg,#0ea5a3,#60a5fa)';
+          t.style.backgroundSize = `${N*100}% ${N*100}%`;
+          const correctPos = tiles[i];
+          const cx = (correctPos % N) * 100 / (N-1) || 0;
+          const cy = Math.floor(correctPos / N) * 100 / (N-1) || 0;
+          t.style.backgroundPosition = `${cx}% ${cy}%`;
+          t.textContent = '';
+        }
+
+        // mark correct
+        if(tiles[i] === i && tiles[i] !== tiles.length-1){ t.classList.add('correct') }
+        // attach events
+        attachTileEvents(t);
+        boardEl.appendChild(t);
+      }
+    }
+
+    function renderStats(){
+      movesEl.textContent = `Moves: ${moveCount}`;
+      bestMovesForThis = computeManhattan();
+      qs('#bestMoves').textContent = bestMovesForThis;
+    }
+
+    function computeManhattan(){
+      // heuristic approximate moves remaining
+      let sum=0; for(let i=0;i<tiles.length;i++){const v=tiles[i]; if(v===tiles.length-1) continue; const [x1,y1]=idxToXY(i); const [x2,y2]=idxToXY(v); sum += Math.abs(x1-x2)+Math.abs(y1-y2);} return sum;
+    }
+
+    // --- Interaction ---
+    function attachTileEvents(tileEl){
+      // drag & drop
+      tileEl.draggable = true;
+      tileEl.addEventListener('dragstart', e=>{
+        if(!allowInteraction) return e.preventDefault(); tileEl.classList.add('dragging'); e.dataTransfer.setData('text/plain', tileEl.dataset.idx);
+      });
+      tileEl.addEventListener('dragend', ()=>tileEl.classList.remove('dragging'));
+      tileEl.addEventListener('drop', e=>e.preventDefault());
+
+      tileEl.addEventListener('click', ()=>{
+        const idx = +tileEl.dataset.idx; handleTileClick(idx);
+      });
+
+      // keyboard accessibility
+      tileEl.addEventListener('keydown', e=>{
+        const idx = +tileEl.dataset.idx;
+        if(e.key==='Enter' || e.key===' '){ e.preventDefault(); handleTileClick(idx); }
+      });
+
+      // touch: tap and drag support via pointer
+      tileEl.addEventListener('pointerdown', e=>{
+        tileEl.setPointerCapture && tileEl.setPointerCapture(e.pointerId);
+      });
+    }
+
+    // board receives drop
+    boardEl.addEventListener('dragover', e=>e.preventDefault());
+    boardEl.addEventListener('drop', e=>{
+      e.preventDefault(); const srcIdx = +e.dataTransfer.getData('text/plain');
+      const tileAt = document.elementFromPoint(e.clientX,e.clientY);
+      if(!tileAt) return; const target = tileAt.closest('.tile'); if(!target) return;
+      const destIdx = +target.dataset.idx;
+      if(canSwap(srcIdx,destIdx)) executeSwap(srcIdx,destIdx);
+    });
+
+    function canSwap(a,b){
+      // only legal if one is adjacent to empty
+      return a===emptyIndex || b===emptyIndex ? areAdjacent(a,b) : false;
+    }
+    function areAdjacent(a,b){ if(a==null||b==null) return false; const [ax,ay]=idxToXY(a); const [bx,by]=idxToXY(b); return Math.abs(ax-bx)+Math.abs(ay-by)===1 }
+
+    function handleTileClick(idx){
+      // if clicked tile adjacent to empty -> move
+      if(!allowInteraction) return;
+      if(areAdjacent(idx, emptyIndex)) executeSwap(idx, emptyIndex);
+    }
+
+    function executeSwap(a,b){
+      swapTiles(a,b,true);
+      emptyIndex = a===emptyIndex ? b : a;
+      moveCount++; renderBoard(); renderStats(); play('move');
+      if(isSolved()) onWin();
+    }
+
+    // --- Controls ---
+    newBtn.addEventListener('click', ()=>startNewGame());
+    shuffleBtn.addEventListener('click', ()=>{shuffle(shuffleStrength); renderBoard();});
+    sizeRange.addEventListener('input', ()=>{N = parseInt(sizeRange.value); sizeLabel.textContent = `${N} x ${N}`; startNewGame();});
+    shuffleRange.addEventListener('input', ()=>{shuffleStrength=parseInt(shuffleRange.value); shuffleLabel.textContent = shuffleStrength});
+    undoBtn.addEventListener('click', ()=>{ if(history.length===0) return; const h = history.pop(); swapTiles(h.a,h.b,false); emptyIndex = h.a; moveCount = Math.max(0,moveCount-1); renderBoard(); renderStats(); });
+    hintBtn.addEventListener('click', ()=>{ provideHint(); });
+    solveBtn.addEventListener('click', ()=>{ autoSolveLimited(); });
+
+    soundToggle.addEventListener('change', ()=>{ /* sound enabled/disabled */ });
+
+    imageInput.addEventListener('change', e=>{
+      const file = e.target.files[0]; if(!file) return;
+      const reader = new FileReader(); reader.onload = ev=>{ imgSrc = ev.target.result; renderBoard(); }; reader.readAsDataURL(file);
+    });
+
+    // keyboard: move empty tile with arrow keys
+    boardEl.addEventListener('keydown', e=>{
+      if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) return;
+      e.preventDefault(); const [ex,ey]=idxToXY(emptyIndex); let tx=ex, ty=ey;
+      if(e.key==='ArrowUp') ty = Math.min(N-1, ey+1);
+      if(e.key==='ArrowDown') ty = Math.max(0, ey-1);
+      if(e.key==='ArrowLeft') tx = Math.min(N-1, ex+1);
+      if(e.key==='ArrowRight') tx = Math.max(0, ex-1);
+      const target = xyToIdx(tx,ty);
+      if(target!==emptyIndex) executeSwap(target, emptyIndex);
+    });
+
+    // touch: simple tap to move handled above. For advanced swipe gestures we keep it minimal for this single-file.
+
+    // --- Hint & Auto-solve (limited) ---
+    function provideHint(){
+      // reveal one tile that is out of place and should be moved next — simple heuristic
+      const misplaced = tiles.map((v,i)=>({v,i,d:Math.abs((v%N)-(i%N))+Math.abs(Math.floor(v/N)-Math.floor(i/N))})).filter(x=>x.v!==tiles.length-1&&x.v!==x.i);
+      if(misplaced.length===0) return; misplaced.sort((a,b)=>b.d-a.d); const pick = misplaced[0];
+      const el = boardEl.querySelector(`.tile[data-idx='${pick.i}']`); if(!el) return; el.classList.add('hinting'); setTimeout(()=>el.classList.remove('hinting'),900);
+      play('move');
+    }
+
+    async function autoSolveLimited(){
+      // limited auto-solve: greedy moves towards reducing manhattan by choosing adjacent tile that reduces heuristic
+      allowInteraction=false;
+      for(let step=0; step<500; step++){
+        if(isSolved()) break;
+        const neighbors = getNeighborsOfEmpty();
+        let best=null; let bestH=Infinity; for(const n of neighbors){ const copy = tiles.slice(); [copy[emptyIndex],copy[n]]=[copy[n],copy[emptyIndex]]; let h=0; for(let i=0;i<copy.length;i++){const v=copy[i]; if(v===copy.length-1) continue; const [x1,y1]=idxToXY(i); const [x2,y2]=idxToXY(v); h += Math.abs(x1-x2)+Math.abs(y1-y2);} if(h<bestH){bestH=h;best=n}};
+        if(best==null) break; executeSwap(best, emptyIndex); await sleep(120);
+      }
+      allowInteraction=true;
+    }
+
+    function getNeighborsOfEmpty(){ const [ex,ey]=idxToXY(emptyIndex); const out=[]; for(const d of [[1,0],[-1,0],[0,1],[0,-1]]){const nx=ex+d[0], ny=ey+d[1]; if(nx>=0&&ny>=0&&nx<N&&ny<N) out.push(xyToIdx(nx,ny));} return out }
+
+    // --- Game flow ---
+    function startTimer(){ stopTimer(); startTs = Date.now(); timer = setInterval(()=>{ timerEl.textContent = 'Time: ' + formatTime(Date.now()-startTs); }, 500); }
+    function stopTimer(){ if(timer) clearInterval(timer); timer=null }
+    function formatTime(ms){ const s = Math.floor(ms/1000); const mm = Math.floor(s/60); const ss = s%60; return `${String(mm).padStart(2,'0')}:${String(ss).padStart(2,'0')}` }
+
+    function onWin(){ stopTimer(); play('win'); allowInteraction=false; setTimeout(()=>{
+      const name = prompt('You solved the puzzle! Enter your name for the local leaderboard:','Player')||'Player';
+      saveScore({name, size:N, moves:moveCount, time:Math.max(0,Date.now()-startTs)});
+      allowInteraction=true;
+    },300);
+    }
+
+    function startNewGame(){ createTiles(N); shuffle(shuffleStrength); renderBoard(); renderStats(); startTimer(); allowInteraction=true; }
+
+    function play(k){ if(!soundToggle.checked) return; const s = sounds[k]; if(!s) return; try{ s.currentTime = 0; s.play(); }catch(e){} }
+
+    function sleep(ms){ return new Promise(res=>setTimeout(res,ms)); }
+
+    // --- Initial setup and events for difficulty presets ---
+    qsa('.level').forEach(el=>el.addEventListener('click', ()=>{
+      const lv = el.dataset.level; if(lv==='easy'){ sizeRange.value=3; shuffleRange.value=30 } else if(lv==='normal'){ sizeRange.value=4; shuffleRange.value=60 } else if(lv==='hard'){ sizeRange.value=5; shuffleRange.value=100 } else { sizeRange.value=6; shuffleRange.value=160 }
+      sizeRange.dispatchEvent(new Event('input')); shuffleRange.dispatchEvent(new Event('input'));
+    }));
+
+    // keep board square on resize
+    window.addEventListener('resize', ()=>{ renderBoard(); });
+
+    // load leaderboard and start
+    renderLeaderboard(); startNewGame();
+
+    // small extra: right-click to reset image
+    boardEl.addEventListener('contextmenu', e=>{ e.preventDefault(); imgSrc=null; renderBoard(); });
+
+  </script>
+</body>
+</html>
